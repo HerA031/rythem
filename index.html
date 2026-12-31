@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>네온 4키 리듬 게임 (NEON BEAT)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #05070e;
+            background-image:
+                radial-gradient(circle at 20% 10%, rgba(56, 189, 248, 0.12) 0%, transparent 45%),
+                radial-gradient(circle at 80% 90%, rgba(236, 72, 153, 0.12) 0%, transparent 45%);
+            color: #f8fafc;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            overflow: hidden;
+        }
+        .font-display {
+            font-family: 'Orbitron', 'Noto Sans KR', sans-serif;
+        }
+        .lane-glow {
+            box-shadow: 0 0 30px rgba(34, 211, 238, 0.15), inset 0 0 25px rgba(15, 23, 42, 0.9);
+        }
+        .glass-overlay {
+            background: rgba(5, 7, 14, 0.85);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+        /* 화면 정중앙 정렬을 유지하는 판정 팝업 애니메이션 */
+        @keyframes judgePop {
+            0% { transform: translateX(-50%) scale(1.35); opacity: 1; }
+            100% { transform: translateX(-50%) scale(1); opacity: 0; }
+        }
+        .judge-pop {
+            animation: judgePop 0.45s ease-out forwards;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-center p-2 sm:p-4">
+
+    <div class="w-full max-w-md h-full max-h-[820px] flex flex-col gap-2.5">
+        <!-- 상단 HUD -->
+        <header class="flex items-center justify-between px-1">
+            <div>
+                <h1 class="font-display text-xl sm:text-2xl font-black tracking-wider text-cyan-400 drop-shadow-[0_0_12px_rgba(34,211,238,0.6)]">
+                    NEON BEAT
+                </h1>
+                <p class="text-[11px] text-slate-400">키보드 A · S · ; · ' (또는 하단 터치)</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <!-- 첫 화면으로 돌아가는 다시하기 버튼 -->
+                <button id="homeResetBtn" class="p-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 transition active:scale-95" title="다시하기 (첫 화면)">
+                    <span class="text-sm">🔄</span>
+                </button>
+                <!-- 사운드 토글 버튼 -->
+                <button id="soundToggle" class="p-2 rounded-xl bg-slate-900 border border-slate-700 text-cyan-400 hover:bg-slate-800 transition active:scale-95" title="사운드 켜기/끄기">
+                    <span id="soundIcon" class="text-sm">🔊</span>
+                </button>
+                <div class="text-right min-w-[60px]">
+                    <div class="text-[10px] text-slate-400">SCORE</div>
+                    <div id="scoreDisplay" class="font-display text-lg font-black text-amber-400 leading-none">0</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 상태 바 -->
+        <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl py-1.5">
+                <div class="text-[10px] text-slate-400">COMBO</div>
+                <div id="comboDisplay" class="font-display text-base font-black text-emerald-400">0</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl py-1.5">
+                <div class="text-[10px] text-slate-400">MAX</div>
+                <div id="maxComboDisplay" class="font-display text-base font-black text-pink-400">0</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl py-1.5">
+                <div class="text-[10px] text-slate-400">TIME</div>
+                <div id="timeDisplay" class="font-display text-base font-black text-slate-100">45s</div>
+            </div>
+        </div>
+
+        <!-- 게임 캔버스 영역 -->
+        <div class="relative flex-1 w-full rounded-2xl overflow-hidden bg-slate-950 border border-cyan-500/30 lane-glow">
+            <canvas id="gameCanvas"></canvas>
+
+            <!-- 판정 텍스트 (화면 정중앙) -->
+            <div id="judgeText" class="pointer-events-none absolute top-[38%] left-1/2 font-display text-3xl sm:text-4xl font-black tracking-widest opacity-0 z-10 whitespace-nowrap" style="transform: translateX(-50%);"></div>
+
+            <!-- 시작 오버레이 -->
+            <div id="startOverlay" class="absolute inset-0 glass-overlay flex flex-col items-center justify-center p-6 text-center z-20">
+                <div class="font-display text-3xl font-black text-cyan-400 mb-2 drop-shadow-[0_0_15px_rgba(34,211,238,0.6)]">
+                    4-KEY RHYTHM
+                </div>
+                <p class="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
+                    내려오는 네온 노트가 판정선에 닿을 때<br>
+                    <strong class="text-cyan-300">A · S · ; · '</strong> 키를 눌러주세요!
+                </p>
+
+                <!-- 난이도 선택 -->
+                <div class="flex gap-2 mb-5">
+                    <button data-diff="easy" class="diff-btn px-3.5 py-2 rounded-xl text-xs font-black bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">EASY</button>
+                    <button data-diff="normal" class="diff-btn px-3.5 py-2 rounded-xl text-xs font-black bg-cyan-500 text-slate-950 border border-cyan-400 transition">NORMAL</button>
+                    <button data-diff="hard" class="diff-btn px-3.5 py-2 rounded-xl text-xs font-black bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">HARD</button>
+                </div>
+
+                <!-- 노트 속도(배속) 조절 슬라이더 -->
+                <div class="w-full max-w-[240px] mb-6">
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="text-slate-400 font-bold">노트 속도</span>
+                        <span id="speedValue" class="font-display font-black text-cyan-300">1.0x</span>
+                    </div>
+                    <input id="speedSlider" type="range" min="0.5" max="2.0" step="0.1" value="1.0"
+                        class="w-full accent-cyan-400 cursor-pointer">
+                    <div class="flex justify-between text-[10px] text-slate-500 mt-0.5">
+                        <span>0.5x 느리게</span>
+                        <span>2.0x 빠르게</span>
+                    </div>
+                </div>
+
+                <button id="startBtn" class="bg-gradient-to-r from-cyan-500 to-pink-500 hover:brightness-110 text-slate-950 font-black px-8 py-3 rounded-xl text-base shadow-[0_0_25px_rgba(236,72,153,0.45)] active:scale-95 transition">
+                    플레이 시작 (Space)
+                </button>
+            </div>
+
+            <!-- 결과 오버레이 -->
+            <div id="resultOverlay" class="hidden absolute inset-0 glass-overlay flex-col items-center justify-center p-6 text-center z-20">
+                <div class="text-xs font-bold text-pink-400 tracking-widest mb-1">STAGE CLEAR</div>
+                <h2 class="font-display text-3xl font-black text-white mb-4">결과 발표</h2>
+                <div class="w-full max-w-[240px] bg-slate-900/90 border border-slate-700 rounded-2xl p-4 flex flex-col gap-2 text-sm mb-6">
+                    <div class="flex justify-between"><span class="text-slate-400">최종 점수</span><span id="resScore" class="font-display font-black text-amber-400">0</span></div>
+                    <div class="flex justify-between"><span class="text-slate-400">최대 콤보</span><span id="resMaxCombo" class="font-display font-bold text-pink-400">0</span></div>
+                    <div class="flex justify-between"><span class="text-cyan-400 font-bold">PERFECT</span><span id="resPerfect" class="font-display font-bold">0</span></div>
+                    <div class="flex justify-between"><span class="text-emerald-400 font-bold">GOOD</span><span id="resGood" class="font-display font-bold">0</span></div>
+                    <div class="flex justify-between"><span class="text-rose-400 font-bold">MISS</span><span id="resMiss" class="font-display font-bold">0</span></div>
+                </div>
+                <div class="flex gap-2">
+                    <button id="toMenuBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold px-5 py-3 rounded-xl text-sm active:scale-95 transition">
+                        첫 화면
+                    </button>
+                    <button id="restartBtn" class="bg-gradient-to-r from-cyan-500 to-emerald-500 hover:brightness-110 text-slate-950 font-black px-6 py-3 rounded-xl text-sm shadow-lg active:scale-95 transition">
+                        다시 도전하기
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 하단 키 버튼 (모바일 터치 겸 키 입력 시각화) -->
+        <div class="grid grid-cols-4 gap-2">
+            <button data-lane="0" class="lane-btn py-3.5 rounded-xl bg-slate-900 border-2 border-cyan-500/50 text-cyan-300 font-display font-black text-lg transition active:scale-95">A</button>
+            <button data-lane="1" class="lane-btn py-3.5 rounded-xl bg-slate-900 border-2 border-pink-500/50 text-pink-300 font-display font-black text-lg transition active:scale-95">S</button>
+            <button data-lane="2" class="lane-btn py-3.5 rounded-xl bg-slate-900 border-2 border-pink-500/50 text-pink-300 font-display font-black text-lg transition active:scale-95">;</button>
+            <button data-lane="3" class="lane-btn py-3.5 rounded-xl bg-slate-900 border-2 border-cyan-500/50 text-cyan-300 font-display font-black text-lg transition active:scale-95">'</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 네온 4키 리듬 게임 (NEON BEAT)
+         * - 키보드 A, S, ;, ' 및 하단 터치 지원
+         * - 계단, 트릴, 동시타 등 다양한 패턴 생성기
+         * - 0.5x ~ 2.0x 노트 속도 조절 지원
+         * - Web Audio API 신스 히트 사운드
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const LANE_KEYS = ['a', 's', ';', "'"];
+        const LANE_COLORS = ['#22d3ee', '#f472b6', '#f472b6', '#22d3ee'];
+        const LANE_FREQS = [261.63, 329.63, 392.00, 523.25]; // C4, E4, G4, C5
+        const GAME_DURATION = 45; // 초
+
+        const DIFF_CONFIG = {
+            easy:   { noteSpeed: 330, spawnInterval: 540, doubleChance: 0.10 },
+            normal: { noteSpeed: 460, spawnInterval: 370, doubleChance: 0.18 },
+            hard:   { noteSpeed: 600, spawnInterval: 260, doubleChance: 0.28 }
+        };
+
+        // 패턴 큐 (계단, 왕복 계단, 트릴, 동시타 조합)
+        const PATTERNS = [
+            [[0], [1], [2], [3]],                   // 정방향 계단
+            [[3], [2], [1], [0]],                   // 역방향 계단
+            [[0], [1], [2], [3], [2], [1]],         // 왕복 계단
+            [[0], [2], [1], [3]],                   // 지그재그
+            [[1], [2], [1], [2]],                   // 중앙 트릴
+            [[0], [3], [0], [3]],                   // 외곽 트릴
+            [[0, 3], [1, 2]],                       // 외곽→내곽 동시타
+            [[0, 1], [2, 3]],                       // 왼손→오른손 동시타
+            [[0, 2], [1, 3]],                       // 엇갈린 동시타
+            [[0], [1], [2], [1], [0]]               // 산(Mountain) 패턴
+        ];
+
+        let difficulty = 'normal';
+        let speedMultiplier = 1.0;
+        let state = 'IDLE'; // 'IDLE', 'PLAYING', 'RESULT'
+        let notes = [];
+        let patternQueue = [];
+        let laneFlash = [0, 0, 0, 0];
+        let particles = [];
+
+        let score = 0;
+        let combo = 0;
+        let maxCombo = 0;
+        let counts = { perfect: 0, good: 0, miss: 0 };
+        let timeLeft = GAME_DURATION;
+        let lastFrameTime = 0;
+        let lastSpawnTime = 0;
+
+        let soundOn = true;
+        let audioCtx = null;
+
+        // DOM 요소 참조
+        const scoreEl = document.getElementById('scoreDisplay');
+        const comboEl = document.getElementById('comboDisplay');
+        const maxComboEl = document.getElementById('maxComboDisplay');
+        const timeEl = document.getElementById('timeDisplay');
+        const judgeText = document.getElementById('judgeText');
+        const startOverlay = document.getElementById('startOverlay');
+        const resultOverlay = document.getElementById('resultOverlay');
+        const laneBtns = document.querySelectorAll('.lane-btn');
+        const speedSlider = document.getElementById('speedSlider');
+        const speedValue = document.getElementById('speedValue');
+
+        function initAudio() {
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+            } catch (e) {}
+        }
+
+        function playHitSound(lane, isMiss = false) {
+            if (!soundOn || !audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                if (isMiss) {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(120, now);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                    osc.start(now); osc.stop(now + 0.12);
+                } else {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(LANE_FREQS[lane], now);
+                    osc.frequency.exponentialRampToValueAtTime(LANE_FREQS[lane] * 1.15, now + 0.08);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                    osc.start(now); osc.stop(now + 0.14);
+                }
+            } catch (e) {}
+        }
+
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.floor(rect.width * dpr);
+            canvas.height = Math.floor(rect.height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function getHitLineY(height) {
+            return height - 62;
+        }
+
+        function showJudge(text, colorClass) {
+            judgeText.textContent = text;
+            judgeText.className = `pointer-events-none absolute top-[38%] left-1/2 font-display text-3xl sm:text-4xl font-black tracking-widest z-10 whitespace-nowrap ${colorClass}`;
+            judgeText.classList.remove('judge-pop');
+            void judgeText.offsetWidth;
+            judgeText.classList.add('judge-pop');
+        }
+
+        function spawnParticles(lane, color) {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const laneW = rect.width / 4;
+            const cx = lane * laneW + laneW / 2;
+            const cy = getHitLineY(rect.height);
+            for (let i = 0; i < 10; i++) {
+                const angle = Math.PI + (Math.random() * Math.PI);
+                const speed = 2 + Math.random() * 4;
+                particles.push({
+                    x: cx,
+                    y: cy,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 1,
+                    life: 1,
+                    color
+                });
+            }
+        }
+
+        function updateHUD() {
+            scoreEl.textContent = score.toLocaleString();
+            comboEl.textContent = combo;
+            maxComboEl.textContent = maxCombo;
+            timeEl.textContent = Math.max(0, Math.ceil(timeLeft)) + 's';
+        }
+
+        function resetToStartScreen() {
+            state = 'IDLE';
+            notes = [];
+            particles = [];
+            patternQueue = [];
+            laneFlash = [0, 0, 0, 0];
+            score = 0;
+            combo = 0;
+            maxCombo = 0;
+            counts = { perfect: 0, good: 0, miss: 0 };
+            timeLeft = GAME_DURATION;
+            updateHUD();
+            startOverlay.classList.remove('hidden');
+            resultOverlay.classList.add('hidden');
+            resultOverlay.classList.remove('flex');
+        }
+
+        function startGame() {
+            initAudio();
+            state = 'PLAYING';
+            notes = [];
+            particles = [];
+            patternQueue = [];
+            laneFlash = [0, 0, 0, 0];
+            score = 0;
+            combo = 0;
+            maxCombo = 0;
+            counts = { perfect: 0, good: 0, miss: 0 };
+            timeLeft = GAME_DURATION;
+            lastFrameTime = performance.now();
+            lastSpawnTime = performance.now();
+
+            startOverlay.classList.add('hidden');
+            resultOverlay.classList.add('hidden');
+            resultOverlay.classList.remove('flex');
+            updateHUD();
+        }
+
+        function endGame() {
+            state = 'RESULT';
+            document.getElementById('resScore').textContent = score.toLocaleString();
+            document.getElementById('resMaxCombo').textContent = maxCombo;
+            document.getElementById('resPerfect').textContent = counts.perfect;
+            document.getElementById('resGood').textContent = counts.good;
+            document.getElementById('resMiss').textContent = counts.miss;
+            resultOverlay.classList.remove('hidden');
+            resultOverlay.classList.add('flex');
+        }
+
+        function triggerLane(lane) {
+            if (state !== 'PLAYING') return;
+            initAudio();
+            laneFlash[lane] = 1.0;
+
+            const btn = laneBtns[lane];
+            if (btn) {
+                btn.classList.add('brightness-150', 'scale-95');
+                setTimeout(() => btn.classList.remove('brightness-150', 'scale-95'), 90);
+            }
+
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const hitY = getHitLineY(rect.height);
+
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let i = 0; i < notes.length; i++) {
+                const n = notes[i];
+                if (n.lane !== lane) continue;
+                const dist = Math.abs(n.y - hitY);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestIdx = i;
+                }
+            }
+
+            if (bestIdx !== -1 && bestDist <= 78) {
+                notes.splice(bestIdx, 1);
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+                const bonus = Math.min(200, combo * 5);
+                if (bestDist <= 34) {
+                    counts.perfect++;
+                    score += 300 + bonus;
+                    showJudge('PERFECT', 'text-cyan-300 drop-shadow-[0_0_12px_rgba(34,211,238,0.8)]');
+                } else {
+                    counts.good++;
+                    score += 150 + Math.floor(bonus / 2);
+                    showJudge('GOOD', 'text-emerald-300 drop-shadow-[0_0_10px_rgba(52,211,153,0.7)]');
+                }
+                playHitSound(lane, false);
+                spawnParticles(lane, LANE_COLORS[lane]);
+                updateHUD();
+            }
+        }
+
+        function spawnNotes() {
+            const cfg = DIFF_CONFIG[difficulty];
+            if (patternQueue.length === 0) {
+                if (Math.random() < 0.72) {
+                    const pat = PATTERNS[Math.floor(Math.random() * PATTERNS.length)];
+                    pat.forEach(step => patternQueue.push(step));
+                } else {
+                    const lane1 = Math.floor(Math.random() * 4);
+                    if (Math.random() < cfg.doubleChance) {
+                        const lane2 = (lane1 + 1 + Math.floor(Math.random() * 3)) % 4;
+                        patternQueue.push([lane1, lane2]);
+                    } else {
+                        patternQueue.push([lane1]);
+                    }
+                }
+            }
+            const nextStep = patternQueue.shift();
+            nextStep.forEach(lane => notes.push({ lane, y: -24 }));
+        }
+
+        function loop(now) {
+            const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const width = rect.width;
+            const height = rect.height;
+
+            if (state === 'PLAYING') {
+                const cfg = DIFF_CONFIG[difficulty];
+                timeLeft -= dt;
+                if (timeLeft <= 0) {
+                    timeLeft = 0;
+                    updateHUD();
+                    endGame();
+                } else {
+                    updateHUD();
+                }
+
+                if (now - lastSpawnTime >= cfg.spawnInterval && timeLeft > 1.2) {
+                    spawnNotes();
+                    lastSpawnTime = now;
+                }
+
+                const hitY = getHitLineY(height);
+                const actualSpeed = cfg.noteSpeed * speedMultiplier;
+                for (let i = notes.length - 1; i >= 0; i--) {
+                    notes[i].y += actualSpeed * dt;
+                    if (notes[i].y > hitY + 78) {
+                        notes.splice(i, 1);
+                        combo = 0;
+                        counts.miss++;
+                        showJudge('MISS', 'text-rose-400');
+                        playHitSound(0, true);
+                        updateHUD();
+                    }
+                }
+            }
+
+            for (let i = 0; i < 4; i++) {
+                if (laneFlash[i] > 0) laneFlash[i] = Math.max(0, laneFlash[i] - dt * 5.5);
+            }
+
+            if (width > 0 && height > 0) {
+                ctx.fillStyle = '#060913';
+                ctx.fillRect(0, 0, width, height);
+
+                const laneW = width / 4;
+                const hitY = getHitLineY(height);
+
+                for (let i = 0; i < 4; i++) {
+                    const x = i * laneW;
+                    if (laneFlash[i] > 0) {
+                        const grad = ctx.createLinearGradient(0, hitY, 0, 0);
+                        grad.addColorStop(0, LANE_COLORS[i] + '66');
+                        grad.addColorStop(1, 'transparent');
+                        ctx.fillStyle = grad;
+                        ctx.globalAlpha = laneFlash[i];
+                        ctx.fillRect(x, 0, laneW, height);
+                        ctx.globalAlpha = 1;
+                    }
+                    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, height);
+                    ctx.stroke();
+                }
+
+                // 판정선
+                ctx.save();
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+                ctx.fillRect(0, hitY - 12, width, 24);
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 2.5;
+                ctx.shadowBlur = 12;
+                ctx.shadowColor = '#22d3ee';
+                ctx.beginPath();
+                ctx.moveTo(0, hitY);
+                ctx.lineTo(width, hitY);
+                ctx.stroke();
+                ctx.restore();
+
+                // 노트 그리기
+                notes.forEach(n => {
+                    const x = n.lane * laneW + 8;
+                    const w = Math.max(4, laneW - 16);
+                    const h = 20;
+                    const color = LANE_COLORS[n.lane];
+                    ctx.save();
+                    ctx.shadowBlur = 14;
+                    ctx.shadowColor = color;
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.roundRect(x, n.y - h / 2, w, h, 6);
+                    ctx.fill();
+                    ctx.fillStyle = '#ffffff';
+                    ctx.globalAlpha = 0.7;
+                    ctx.fillRect(x + 6, n.y - 2, Math.max(0, w - 12), 4);
+                    ctx.restore();
+                });
+
+                // 파티클
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.life -= dt * 2.8;
+                    if (p.life <= 0) {
+                        particles.splice(i, 1);
+                        continue;
+                    }
+                    ctx.save();
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        // 키보드 이벤트
+        window.addEventListener('keydown', (e) => {
+            if (e.repeat) return;
+            const key = e.key.toLowerCase();
+            if (key === ' ' && state !== 'PLAYING') {
+                e.preventDefault();
+                startGame();
+                return;
+            }
+            const lane = LANE_KEYS.indexOf(key);
+            if (lane !== -1) triggerLane(lane);
+        });
+
+        // 터치/클릭 버튼
+        laneBtns.forEach(btn => {
+            btn.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                triggerLane(Number(btn.dataset.lane));
+            });
+        });
+
+        // 난이도 선택
+        document.querySelectorAll('.diff-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                difficulty = btn.dataset.diff;
+                document.querySelectorAll('.diff-btn').forEach(b => {
+                    b.className = 'diff-btn px-3.5 py-2 rounded-xl text-xs font-black bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition';
+                });
+                btn.className = 'diff-btn px-3.5 py-2 rounded-xl text-xs font-black bg-cyan-500 text-slate-950 border border-cyan-400 transition';
+            });
+        });
+
+        // 속도 슬라이더
+        speedSlider.addEventListener('input', (e) => {
+            speedMultiplier = parseFloat(e.target.value);
+            speedValue.textContent = speedMultiplier.toFixed(1) + 'x';
+        });
+
+        // 버튼 이벤트
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('restartBtn').addEventListener('click', startGame);
+        document.getElementById('homeResetBtn').addEventListener('click', resetToStartScreen);
+        document.getElementById('toMenuBtn').addEventListener('click', resetToStartScreen);
+        document.getElementById('soundToggle').addEventListener('click', () => {
+            soundOn = !soundOn;
+            document.getElementById('soundIcon').textContent = soundOn ? '🔊' : '🔇';
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+        window.onload = function () {
+            resizeCanvas();
+            lastFrameTime = performance.now();
+            requestAnimationFrame(loop);
+        };
+    </script>
+</body>
+</html>
